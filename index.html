@@ -1,0 +1,1587 @@
+<html><head><base href="." /><title>Draco - Asistente Virtual</title>
+<style>
+  :root {
+    --cyan: #00e5ff;
+    --cyan-dim: rgba(0, 229, 255, 0.35);
+    --cyan-bright: #aef9ff;
+    --amber: #ffb000;
+    --bg: #020407;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    font-family: 'Courier New', 'Consolas', monospace;
+    overflow: hidden;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    position: relative;
+  }
+
+  /* ---------------- BACKDROP: grid + vignette + scanlines ---------------- */
+
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  .grid-layer {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0, 229, 255, 0.07) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 229, 255, 0.07) 1px, transparent 1px);
+    background-size: 42px 42px;
+    -webkit-mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, rgba(0,0,0,0.9) 0%, transparent 75%);
+    mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, rgba(0,0,0,0.9) 0%, transparent 75%);
+    animation: gridDrift 30s linear infinite;
+  }
+
+  @keyframes gridDrift {
+    0%   { background-position: 0 0; }
+    100% { background-position: 42px 84px; }
+  }
+
+  .vignette {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 80% 80% at 50% 50%, transparent 40%, rgba(0,0,0,0.85) 100%);
+  }
+
+  .scanlines {
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(255,255,255,0.025) 0px,
+      rgba(255,255,255,0.025) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+    mix-blend-mode: overlay;
+  }
+
+  .noise-flicker {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 229, 255, 0.015);
+    animation: flicker 6s infinite;
+  }
+
+  @keyframes flicker {
+    0%, 92%, 100% { opacity: 0; }
+    93% { opacity: 1; }
+    94% { opacity: 0; }
+    96% { opacity: 0.6; }
+    97% { opacity: 0; }
+  }
+
+  /* corner brackets, like a targeting HUD */
+  .corner {
+    position: fixed;
+    width: 36px;
+    height: 36px;
+    border: 1.5px solid var(--cyan-dim);
+    z-index: 2;
+    pointer-events: none;
+    opacity: 0.7;
+  }
+  .corner.tl { top: 18px; left: 18px; border-right: none; border-bottom: none; }
+  .corner.tr { top: 18px; right: 18px; border-left: none; border-bottom: none; }
+  .corner.bl { bottom: 18px; left: 18px; border-right: none; border-top: none; }
+  .corner.br { bottom: 18px; right: 18px; border-left: none; border-top: none; }
+
+  /* ---------------- TOP BAR ---------------- */
+
+  .top-bar {
+    position: fixed;
+    top: 28px;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: space-between;
+    padding: 0 60px;
+    z-index: 3;
+    font-size: 12px;
+    letter-spacing: 2px;
+    color: var(--cyan-bright);
+    text-transform: uppercase;
+  }
+
+  .brand {
+    font-weight: bold;
+    font-size: 14px;
+    letter-spacing: 4px;
+    color: var(--cyan-bright);
+    text-shadow: 0 0 10px var(--cyan);
+  }
+
+  .brand span { color: var(--amber); }
+
+  .clock-block {
+    text-align: right;
+    color: rgba(174, 249, 255, 0.75);
+  }
+
+  .clock-block .time {
+    font-size: 16px;
+    color: var(--cyan-bright);
+    text-shadow: 0 0 8px var(--cyan);
+  }
+
+  .clock-block .date {
+    font-size: 11px;
+    opacity: 0.7;
+  }
+
+  /* ---------------- SIDE PANELS ---------------- */
+
+  .side-panel {
+    position: fixed;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 200px;
+    z-index: 3;
+    font-size: 10.5px;
+    letter-spacing: 1px;
+    color: rgba(174, 249, 255, 0.8);
+  }
+
+  .side-panel.left { left: 36px; }
+  .side-panel.right { right: 36px; text-align: right; }
+
+  .panel-title {
+    font-size: 10px;
+    letter-spacing: 3px;
+    color: var(--amber);
+    opacity: 0.85;
+    margin-bottom: 10px;
+    text-transform: uppercase;
+  }
+
+  .panel-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 7px;
+    opacity: 0.85;
+  }
+
+  .side-panel.right .panel-row { justify-content: flex-end; }
+
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 6px var(--cyan);
+    flex-shrink: 0;
+  }
+
+  .dot.idle { background: rgba(0,229,255,0.3); box-shadow: none; }
+  .dot.active { background: #2effa0; box-shadow: 0 0 8px #2effa0; animation: dotPulse 1s infinite; }
+  .dot.busy { background: var(--amber); box-shadow: 0 0 8px var(--amber); animation: dotPulse 0.6s infinite; }
+
+  @keyframes dotPulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .bars {
+    display: flex;
+    gap: 3px;
+    align-items: flex-end;
+    height: 14px;
+  }
+
+  .side-panel.right .bars { justify-content: flex-end; }
+
+  .bars span {
+    width: 3px;
+    background: var(--cyan);
+    opacity: 0.6;
+    animation: barWave 1.2s ease-in-out infinite;
+  }
+
+  .bars span:nth-child(1) { height: 40%; animation-delay: 0s; }
+  .bars span:nth-child(2) { height: 70%; animation-delay: 0.15s; }
+  .bars span:nth-child(3) { height: 100%; animation-delay: 0.3s; }
+  .bars span:nth-child(4) { height: 55%; animation-delay: 0.45s; }
+  .bars span:nth-child(5) { height: 80%; animation-delay: 0.6s; }
+
+  @keyframes barWave {
+    0%, 100% { transform: scaleY(0.4); opacity: 0.4; }
+    50% { transform: scaleY(1); opacity: 0.9; }
+  }
+
+  .bars.paused span { animation-play-state: paused; }
+
+  .divider {
+    width: 100%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--cyan-dim), transparent);
+    margin: 14px 0;
+  }
+
+  /* Quick links */
+  .quick-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .qlink {
+    background: rgba(0, 229, 255, 0.06);
+    border: 1px solid var(--cyan-dim);
+    color: rgba(174, 249, 255, 0.85);
+    font-family: 'Courier New', monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    padding: 5px 8px;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .qlink:hover {
+    background: rgba(0, 229, 255, 0.18);
+    border-color: var(--cyan);
+    color: #fff;
+    box-shadow: 0 0 8px rgba(0,229,255,0.3);
+  }
+
+  /* Weather */
+  .weather-row {
+    font-size: 13px;
+    justify-content: flex-end;
+  }
+
+  #weatherIcon {
+    font-size: 16px;
+  }
+
+  /* News ticker */
+  .news-ticker {
+    min-height: 48px;
+  }
+
+  .news-item {
+    opacity: 0;
+    animation: fadeInLog 0.6s forwards;
+    line-height: 1.5;
+    color: rgba(220, 250, 255, 0.7);
+    font-size: 10.5px;
+  }
+
+  /* History log */
+  .history-log {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 220px;
+    overflow: hidden;
+  }
+
+  .history-entry {
+    opacity: 0;
+    animation: fadeInLog 0.5s forwards;
+    line-height: 1.4;
+  }
+
+  @keyframes fadeInLog {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 0.85; transform: translateY(0); }
+  }
+
+  .history-entry .who {
+    color: var(--amber);
+    margin-right: 4px;
+  }
+
+  .history-entry.assistant .who { color: var(--cyan-bright); }
+
+  .history-entry .txt {
+    color: rgba(220, 250, 255, 0.65);
+  }
+
+  /* ---------------- ORB ---------------- */
+
+  .orb-stage {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .fire-orb {
+    position: relative;
+    width: 200px;
+    height: 200px;
+    filter: url(#turbulence);
+    cursor: pointer;
+    transition: transform 0.3s;
+  }
+
+  .fire-orb:hover {
+    transform: scale(1.1);
+  }
+
+  /* energy core beneath the flame core: tighter, brighter, the "reactor" */
+  .energy-core {
+    position: absolute;
+    width: 46%;
+    height: 46%;
+    left: 27%;
+    top: 27%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 50%,
+      #ffffff 0%,
+      #d8feff 18%,
+      #5be8ff 45%,
+      rgba(0, 200, 255, 0) 100%);
+    animation: corePulse 1.6s ease-in-out infinite alternate;
+    mix-blend-mode: screen;
+  }
+
+  @keyframes corePulse {
+    0% { opacity: 0.75; transform: scale(0.92); }
+    100% { opacity: 1; transform: scale(1.08); }
+  }
+
+  .core {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, 
+      rgb(255, 255, 255) 0%,
+      rgb(0, 255, 255) 30%,
+      rgb(0, 200, 255) 60%,
+      rgb(0, 150, 255) 100%);
+    animation: pulse 2s infinite alternate;
+    filter: blur(8px);
+  }
+
+  /* extra heat-haze layer for realism, subtle warm fringe at the rim */
+  .heat-fringe {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 55%,
+      transparent 55%,
+      rgba(255, 200, 80, 0.18) 70%,
+      rgba(255, 140, 40, 0.08) 85%,
+      transparent 100%);
+    filter: blur(6px);
+    animation: pulse 2.4s infinite alternate-reverse;
+  }
+
+  .flames {
+    position: absolute;
+    width: 300px;
+    height: 300px;
+    left: -50px;
+    top: -50px;
+  }
+
+  .rings-container {
+    position: absolute;
+    width: 600px;
+    height: 600px;
+    left: -200px;
+    top: -200px;
+    animation: rotateRings 20s linear infinite;
+  }
+
+  .rings-container.outer {
+    animation: rotateRings 32s linear infinite reverse;
+    opacity: 0.5;
+  }
+
+  .pulse-animation .rings-container {
+    animation: rotateRings 5s linear infinite;
+    filter: brightness(1.5);
+  }
+
+  .pulse-animation .rings-container.outer {
+    animation: rotateRings 8s linear infinite reverse;
+  }
+
+  .pulse-animation .core {
+    animation: intensePulse 1s infinite alternate;
+  }
+
+  .pulse-animation .energy-core {
+    animation: corePulse 0.5s ease-in-out infinite alternate;
+  }
+
+  .thinking-animation .rings-container {
+    animation: rotateRings 2.5s linear infinite;
+  }
+
+  .thinking-animation .rings-container.outer {
+    animation: rotateRings 4s linear infinite reverse;
+  }
+
+  .thinking-animation .core {
+    animation: pulse 0.6s infinite alternate;
+    filter: blur(8px) brightness(1.3);
+  }
+
+  @keyframes intensePulse {
+    0% {
+      transform: scale(0.95);
+      box-shadow: 0 0 50px rgb(0, 255, 255),
+                 0 0 100px rgba(0, 255, 255, 0.8),
+                 0 0 200px rgba(0, 255, 255, 0.6);
+      filter: blur(8px) brightness(1.5);
+    }
+    100% {
+      transform: scale(1.05);
+      box-shadow: 0 0 80px rgb(0, 255, 255),
+                 0 0 160px rgba(0, 255, 255, 0.8),
+                 0 0 300px rgba(0, 255, 255, 0.6);
+      filter: blur(12px) brightness(2);
+    }
+  }
+
+  @keyframes pulse {
+    0% {
+      transform: scale(0.95);
+      box-shadow: 0 0 30px rgb(0, 255, 255),
+                 0 0 60px rgba(0, 255, 255, 0.8),
+                 0 0 100px rgba(0, 255, 255, 0.6);
+    }
+    100% {
+      transform: scale(1.05);
+      box-shadow: 0 0 50px rgb(0, 255, 255),
+                 0 0 100px rgba(0, 255, 255, 0.8),
+                 0 0 150px rgba(0, 255, 255, 0.6);
+    }
+  }
+
+  @keyframes rotateRings {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+  }
+
+  /* orb base ring on the floor, like it's levitating in a containment field */
+  .orb-floor-ring {
+    width: 280px;
+    height: 14px;
+    margin-top: -6px;
+    border-radius: 50%;
+    border: 1px solid var(--cyan-dim);
+    box-shadow: 0 0 18px rgba(0, 229, 255, 0.25) inset;
+    opacity: 0.6;
+  }
+
+  /* ---- UI: estado, subtitulos ---- */
+
+  .status-text {
+    color: rgba(0, 220, 255, 0.85);
+    font-size: 13px;
+    letter-spacing: 1.5px;
+    margin-top: 18px;
+    min-height: 20px;
+    text-align: center;
+    text-transform: uppercase;
+  }
+
+  .subtitle-box {
+    position: fixed;
+    bottom: 150px;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 600px;
+    width: 85%;
+    color: #e8feff;
+    font-size: 16px;
+    line-height: 1.5;
+    text-align: center;
+    text-shadow: 0 0 8px rgba(0,0,0,0.8);
+    min-height: 24px;
+    padding: 0 10px;
+    z-index: 3;
+    font-family: Arial, sans-serif;
+  }
+
+  .text-input-bar {
+    position: fixed;
+    bottom: 50px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 85%;
+    max-width: 500px;
+    display: flex;
+    gap: 8px;
+    z-index: 5;
+  }
+
+  .text-input-bar input {
+    flex: 1;
+    box-sizing: border-box;
+    padding: 12px 18px;
+    border-radius: 4px;
+    border: 1px solid var(--cyan-dim);
+    background: rgba(5,10,15,0.7);
+    backdrop-filter: blur(6px);
+    color: #fff;
+    font-size: 14px;
+    font-family: 'Courier New', monospace;
+    letter-spacing: 0.5px;
+  }
+
+  .text-input-bar input:focus {
+    outline: none;
+    border-color: var(--cyan);
+    box-shadow: 0 0 12px rgba(0,200,255,0.3);
+  }
+
+  .text-input-bar input::placeholder {
+    color: rgba(180, 230, 240, 0.4);
+  }
+
+  .text-input-bar button {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    border-radius: 4px;
+    border: 1px solid var(--cyan-dim);
+    background: linear-gradient(135deg, rgba(0,200,255,0.25), rgba(0,144,255,0.15));
+    color: var(--cyan-bright);
+    font-size: 18px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .text-input-bar button:hover {
+    filter: brightness(1.3);
+    box-shadow: 0 0 10px rgba(0,200,255,0.4);
+  }
+
+  .text-input-bar button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* responsive: hide side panels on narrow viewports so nothing overlaps */
+  @media (max-width: 880px) {
+    .side-panel { display: none; }
+  }
+
+  @media (max-width: 520px) {
+    .top-bar { padding: 0 20px; }
+    .corner { width: 24px; height: 24px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .grid-layer, .noise-flicker, .bars span, .history-entry { animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Ya no se pide API key: Draco usa la API de Claude directamente -->
+
+<div class="backdrop">
+  <div class="grid-layer"></div>
+  <div class="vignette"></div>
+  <div class="scanlines"></div>
+  <div class="noise-flicker"></div>
+</div>
+
+<div class="corner tl"></div>
+<div class="corner tr"></div>
+<div class="corner bl"></div>
+<div class="corner br"></div>
+
+<div class="top-bar">
+  <div class="brand">DRACO<span>.</span>SYS</div>
+  <div class="clock-block">
+    <div class="time" id="clockTime">--:--:--</div>
+    <div class="date" id="clockDate">-- --- ----</div>
+  </div>
+</div>
+
+<div class="side-panel left">
+  <div class="panel-title">Estado</div>
+  <div class="panel-row"><span class="dot idle" id="dotMic"></span><span id="micState">Micrófono inactivo</span></div>
+  <div class="panel-row"><span class="dot idle" id="dotProc"></span><span id="procState">En espera</span></div>
+  <div class="panel-row"><span class="dot active"></span><span>Modo local activo</span></div>
+  <div class="divider"></div>
+  <div class="panel-title">Audio</div>
+  <div class="bars paused" id="audioBars">
+    <span></span><span></span><span></span><span></span><span></span>
+  </div>
+  <div class="divider"></div>
+  <div class="panel-title">Accesos</div>
+  <div class="quick-links" id="quickLinks">
+    <button class="qlink" data-url="https://www.youtube.com">YouTube</button>
+    <button class="qlink" data-url="https://www.google.com">Google</button>
+    <button class="qlink" data-url="https://mail.google.com">Gmail</button>
+    <button class="qlink" data-url="https://www.whatsapp.com/web">WhatsApp</button>
+    <button class="qlink" data-url="https://www.instagram.com">Instagram</button>
+    <button class="qlink" data-url="https://www.wikipedia.org">Wikipedia</button>
+  </div>
+  <div class="divider"></div>
+  <div class="panel-title">Notas</div>
+  <div class="panel-row"><span class="dot idle" id="dotNotas"></span><span id="notasCount">0 notas guardadas</span></div>
+</div>
+
+<div class="side-panel right">
+  <div class="panel-title">Clima ahora</div>
+  <div class="panel-row weather-row">
+    <span id="weatherIcon">☀</span>
+    <span id="weatherText">Cargando...</span>
+  </div>
+  <div class="divider"></div>
+  <div class="panel-title">Noticias del día</div>
+  <div class="news-ticker" id="newsTicker">
+    <div class="news-item" id="newsItem">Cargando titulares...</div>
+  </div>
+  <div class="divider"></div>
+  <div class="panel-title">Registro</div>
+  <div class="history-log" id="historyLog">
+    <div class="history-entry"><span class="txt">Sin actividad reciente</span></div>
+  </div>
+</div>
+
+<div class="orb-stage">
+  <div class="fire-orb" id="draco">
+    <div class="heat-fringe"></div>
+    <div class="core"></div>
+    <div class="energy-core"></div>
+    <svg class="flames" viewBox="0 0 100 100">
+      <defs>
+        <filter id="turbulence" x="-100%" y="-100%" width="300%" height="300%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.015" numOctaves="3" seed="1" result="noise">
+            <animate attributeName="seed" from="1" to="2" dur="8s" repeatCount="indefinite"/>
+          </feTurbulence>
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale="30"/>
+        </filter>
+
+        <filter id="turbulenceFine" x="-100%" y="-100%" width="300%" height="300%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="7" result="noise2">
+            <animate attributeName="seed" from="7" to="14" dur="5s" repeatCount="indefinite"/>
+          </feTurbulence>
+          <feDisplacementMap in="SourceGraphic" in2="noise2" scale="12"/>
+        </filter>
+
+        <radialGradient id="flameGradient" cx="50%" cy="50%" r="50%" fx="50%" fy="50%">
+          <stop offset="0%" style="stop-color:white;stop-opacity:1" />
+          <stop offset="40%" style="stop-color:cyan;stop-opacity:0.8" />
+          <stop offset="100%" style="stop-color:cyan;stop-opacity:0" />
+        </radialGradient>
+
+        <radialGradient id="flameGradientWarm" cx="50%" cy="50%" r="50%" fx="50%" fy="50%">
+          <stop offset="0%" style="stop-color:#fff7d6;stop-opacity:0.9" />
+          <stop offset="55%" style="stop-color:#ffb347;stop-opacity:0.35" />
+          <stop offset="100%" style="stop-color:#ff7a00;stop-opacity:0" />
+        </radialGradient>
+
+        <radialGradient id="ringGradient" cx="50%" cy="50%" r="50%" fx="50%" fy="50%">
+          <stop offset="0%" style="stop-color:white;stop-opacity:1" />
+          <stop offset="30%" style="stop-color:cyan;stop-opacity:0.8" />
+          <stop offset="70%" style="stop-color:yellow;stop-opacity:0.6" />
+          <stop offset="100%" style="stop-color:cyan;stop-opacity:0" />
+        </radialGradient>
+      </defs>
+
+      <!-- warm under-flicker for realism, sits behind the cool core flame -->
+      <g filter="url(#turbulenceFine)">
+        <circle cx="50" cy="52" r="26" fill="url(#flameGradientWarm)">
+          <animate attributeName="r" values="22;27;22" dur="2.3s" repeatCount="indefinite"/>
+        </circle>
+      </g>
+
+      <g filter="url(#turbulence)">
+        <circle cx="50" cy="50" r="30" fill="url(#flameGradient)">
+          <animate attributeName="r" values="28;32;28" dur="3s" repeatCount="indefinite"/>
+        </circle>
+      </g>
+    </svg>
+    
+    <svg class="rings-container" viewBox="0 0 200 200">
+      <g filter="url(#turbulence)">
+        <circle cx="100" cy="100" r="80" fill="none" stroke="url(#ringGradient)" stroke-width="4">
+          <animate attributeName="stroke-width" values="4;6;4" dur="2s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="100" cy="100" r="70" fill="none" stroke="url(#ringGradient)" stroke-width="4" transform="rotate(60 100 100)">
+          <animate attributeName="stroke-width" values="4;6;4" dur="2.2s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="100" cy="100" r="60" fill="none" stroke="url(#ringGradient)" stroke-width="4" transform="rotate(120 100 100)">
+          <animate attributeName="stroke-width" values="4;6;4" dur="1.8s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="100" cy="100" r="50" fill="none" stroke="url(#ringGradient)" stroke-width="4" transform="rotate(180 100 100)">
+          <animate attributeName="stroke-width" values="4;6;4" dur="2.4s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="100" cy="100" r="40" fill="none" stroke="url(#ringGradient)" stroke-width="4" transform="rotate(240 100 100)">
+          <animate attributeName="stroke-width" values="4;6;4" dur="2.6s" repeatCount="indefinite"/>
+        </circle>
+        <circle cx="100" cy="100" r="30" fill="none" stroke="url(#ringGradient)" stroke-width="4" transform="rotate(300 100 100)">
+          <animate attributeName="stroke-width" values="4;6;4" dur="2.1s" repeatCount="indefinite"/>
+        </circle>
+      </g>
+    </svg>
+
+    <!-- second, slower counter-rotating ring layer for depth -->
+    <svg class="rings-container outer" viewBox="0 0 200 200">
+      <g filter="url(#turbulence)">
+        <circle cx="100" cy="100" r="92" fill="none" stroke="url(#ringGradient)" stroke-width="2" transform="rotate(30 100 100)"/>
+        <circle cx="100" cy="100" r="85" fill="none" stroke="url(#ringGradient)" stroke-width="2" transform="rotate(150 100 100)"/>
+        <circle cx="100" cy="100" r="78" fill="none" stroke="url(#ringGradient)" stroke-width="2" transform="rotate(270 100 100)"/>
+      </g>
+    </svg>
+  </div>
+
+  <div class="orb-floor-ring"></div>
+
+  <div class="status-text" id="statusText">Toca la esfera para hablar con Draco</div>
+</div>
+
+<div class="subtitle-box" id="subtitleBox"></div>
+
+<div class="text-input-bar">
+  <input type="text" id="textInput" placeholder="Escríbele a Draco..." autocomplete="off" />
+  <button id="sendTextBtn" title="Enviar">➤</button>
+</div>
+
+<script>
+const orb = document.querySelector('.fire-orb');
+const statusText = document.getElementById('statusText');
+const subtitleBox = document.getElementById('subtitleBox');
+const textInput = document.getElementById('textInput');
+const sendTextBtn = document.getElementById('sendTextBtn');
+
+const clockTime = document.getElementById('clockTime');
+const clockDate = document.getElementById('clockDate');
+const dotMic = document.getElementById('dotMic');
+const dotProc = document.getElementById('dotProc');
+const micState = document.getElementById('micState');
+const procState = document.getElementById('procState');
+const audioBars = document.getElementById('audioBars');
+const historyLog = document.getElementById('historyLog');
+
+let recognition = null;
+let synthesis = window.speechSynthesis;
+let isProcessing = false;
+
+// ---- Reloj en vivo ----
+
+const MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+
+function updateClock() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  clockTime.textContent = `${hh}:${mm}:${ss}`;
+  clockDate.textContent = `${now.getDate()} ${MESES[now.getMonth()]} ${now.getFullYear()}`;
+}
+updateClock();
+setInterval(updateClock, 1000);
+
+// ---- Panel de estado lateral ----
+
+function setMicState(state) {
+  // state: 'idle' | 'listening'
+  dotMic.className = 'dot ' + (state === 'listening' ? 'active' : 'idle');
+  micState.textContent = state === 'listening' ? 'Micrófono escuchando' : 'Micrófono inactivo';
+  audioBars.classList.toggle('paused', state !== 'listening');
+}
+
+function setProcState(state) {
+  // state: 'idle' | 'thinking' | 'speaking'
+  if (state === 'thinking') {
+    dotProc.className = 'dot busy';
+    procState.textContent = 'Procesando respuesta';
+  } else if (state === 'speaking') {
+    dotProc.className = 'dot active';
+    procState.textContent = 'Transmitiendo audio';
+  } else {
+    dotProc.className = 'dot idle';
+    procState.textContent = 'En espera';
+  }
+}
+
+function addLogEntry(who, text) {
+  // Quita el placeholder inicial si sigue ahi
+  if (historyLog.children.length === 1 && historyLog.children[0].dataset.placeholder) {
+    historyLog.innerHTML = '';
+  }
+
+  const entry = document.createElement('div');
+  entry.className = 'history-entry ' + (who === 'user' ? 'user' : 'assistant');
+  const label = who === 'user' ? 'TÚ' : 'DRACO';
+  const shortText = text.length > 70 ? text.slice(0, 70) + '…' : text;
+  entry.innerHTML = `<span class="who">${label}:</span><span class="txt">${shortText}</span>`;
+  historyLog.appendChild(entry);
+
+  // Mantener solo las ultimas 6 entradas visibles
+  while (historyLog.children.length > 6) {
+    historyLog.removeChild(historyLog.firstChild);
+  }
+}
+
+// ---- Personalidad y cerebro de Draco (sin API externa) ----
+// Todo funciona localmente: comandos por reglas, clima y noticias simulados,
+// hora y fecha reales del sistema.
+
+const NOMBRE_USUARIO = null; // reservado por si luego se quiere personalizar
+
+// Frases de relleno alegres que Draco intercala para sonar vivo
+const MULETILLAS_POSITIVAS = [
+  'Con mucho gusto.', 'Claro que sí.', 'Para eso estoy.', 'Vamos con eso.', 'Hecho.'
+];
+
+function muletilla() {
+  return MULETILLAS_POSITIVAS[Math.floor(Math.random() * MULETILLAS_POSITIVAS.length)];
+}
+
+// ---- Saludo según la hora ----
+
+function saludoSegunHora() {
+  const h = new Date().getHours();
+  if (h >= 5 && h < 12) return 'Buenos días';
+  if (h >= 12 && h < 19) return 'Buenas tardes';
+  return 'Buenas noches';
+}
+
+// ---- Clima simulado (sin internet) ----
+// No hay conexión real, así que generamos un clima creíble y estable durante
+// la sesión, con variación leve cada vez que se actualiza.
+
+const CONDICIONES_CLIMA = [
+  { texto: 'cielo despejado', icono: '☀' },
+  { texto: 'algunas nubes', icono: '⛅' },
+  { texto: 'cielo nublado', icono: '☁' },
+  { texto: 'llovizna ligera', icono: '🌦' },
+  { texto: 'lluvia moderada', icono: '🌧' },
+  { texto: 'tormenta eléctrica', icono: '⛈' }
+];
+
+let climaActual = generarClima();
+
+function generarClima() {
+  const cond = CONDICIONES_CLIMA[Math.floor(Math.random() * CONDICIONES_CLIMA.length)];
+  const temp = Math.round(15 + Math.random() * 14); // entre 15 y 29 grados
+  return { ...cond, temp };
+}
+
+function actualizarPanelClima() {
+  document.getElementById('weatherIcon').textContent = climaActual.icono;
+  document.getElementById('weatherText').textContent = `${climaActual.temp}°C, ${climaActual.texto}`;
+}
+
+function fraseClima() {
+  return `Ahora mismo hay ${climaActual.texto}, con una temperatura cercana a los ${climaActual.temp} grados. Recuerda que esta es una estimación simulada, no un dato satelital en vivo.`;
+}
+
+// ---- Noticias simuladas, rotando por categoría ----
+
+const NOTICIAS = {
+  diseño: [
+    'El minimalismo cálido sigue ganando terreno: paletas tierra combinadas con tipografía editorial.',
+    'Las marcas están volviendo a los sistemas de identidad flexibles en vez de manuales rígidos.',
+    'El diseño accesible deja de ser opcional: cada vez más clientes lo piden desde el primer brief.'
+  ],
+  economia: [
+    'Los bancos centrales mantienen una postura cautelosa frente a la inflación global.',
+    'El comercio digital sigue creciendo más rápido que el comercio físico en la región.',
+    'Las pequeñas empresas reportan más confianza al invertir en los próximos meses.'
+  ],
+  marketing: [
+    'El contenido corto sigue dominando, pero el contenido educativo de formato largo está repuntando.',
+    'Las marcas que muestran procesos reales generan más confianza que las que solo muestran resultados.',
+    'El marketing de boca a boca digital, vía reseñas y comunidades, pesa más que la publicidad pagada.'
+  ]
+};
+
+function noticiaAleatoria() {
+  const categorias = Object.keys(NOTICIAS);
+  const cat = categorias[Math.floor(Math.random() * categorias.length)];
+  const lista = NOTICIAS[cat];
+  const item = lista[Math.floor(Math.random() * lista.length)];
+  return { categoria: cat, texto: item };
+}
+
+function actualizarPanelNoticias() {
+  // Alterna entre una noticia simulada y un tip del día, para que el panel
+  // se sienta más vivo y conectado con la especialidad de Draco.
+  const mostrarTip = Math.random() < 0.4;
+  const el = document.getElementById('newsItem');
+  el.style.animation = 'none';
+  void el.offsetWidth; // reinicia la animación
+  el.style.animation = '';
+  el.textContent = mostrarTip ? tipDelDia() : noticiaAleatoria().texto;
+}
+
+function fraseNoticias() {
+  const n = noticiaAleatoria();
+  const etiquetas = { diseño: 'diseño', economia: 'economía', marketing: 'marketing' };
+  return `Te cuento algo de ${etiquetas[n.categoria]}: ${n.texto}`;
+}
+
+// ---- Accesos a páginas web ----
+
+const SITIOS = {
+  youtube: 'https://www.youtube.com',
+  google: 'https://www.google.com',
+  gmail: 'https://mail.google.com',
+  correo: 'https://mail.google.com',
+  whatsapp: 'https://www.whatsapp.com/web',
+  instagram: 'https://www.instagram.com',
+  facebook: 'https://www.facebook.com',
+  twitter: 'https://www.x.com',
+  x: 'https://www.x.com',
+  wikipedia: 'https://www.wikipedia.org',
+  spotify: 'https://open.spotify.com',
+  netflix: 'https://www.netflix.com',
+  linkedin: 'https://www.linkedin.com',
+  maps: 'https://maps.google.com',
+  drive: 'https://drive.google.com'
+};
+
+function intentarAbrirSitio(textoLower) {
+  // Busca patrones como "abre youtube", "abrir google", "ve a instagram"
+  const disparadores = ['abre ', 'abrir ', 'ábre', 've a ', 'abreme ', 'ábreme '];
+  const tieneDisparador = disparadores.some(d => textoLower.includes(d));
+  if (!tieneDisparador) return null;
+
+  for (const clave in SITIOS) {
+    if (textoLower.includes(clave)) {
+      window.open(SITIOS[clave], '_blank');
+      return `${muletilla()} Abriendo ${clave} en una pestaña nueva.`;
+    }
+  }
+  return `Dime el nombre de la página que quieres abrir, por ejemplo: abre YouTube, abre Gmail, o abre Wikipedia.`;
+}
+
+// ---- Temas de experiencia: diseño, economía, marketing ----
+
+function respuestaExperiencia(textoLower) {
+  if (textoLower.includes('diseñ')) {
+    return 'El diseño no es solo que se vea bonito, es que la persona entienda qué hacer sin pensarlo. Jerarquía visual, contraste y espacio en blanco son tus mejores amigos. ¿Quieres que hablemos de tipografía, color, o de cómo estructurar una marca?';
+  }
+  if (textoLower.includes('econom')) {
+    return 'En economía, lo que más le sirve a un negocio pequeño es entender su flujo de caja antes que su rentabilidad en papel. Ganar en el estado de resultados y quebrarse en caja es más común de lo que parece. ¿Te interesa hablar de precios, costos, o de cómo leer indicadores macro?';
+  }
+  if (textoLower.includes('marketing') || textoLower.includes('mercadeo')) {
+    return 'El marketing que funciona hoy se parece más a construir confianza que a interrumpir a la gente con anuncios. Contenido útil, consistencia, y conocer muy bien a quién le hablas. ¿Quieres ideas para redes, para una campaña, o para tu propuesta de marca?';
+  }
+  return null;
+}
+
+// ---- Calculadora: operaciones matemáticas habladas ----
+// Soporta suma, resta, multiplicación, división, porcentajes, raíz cuadrada
+// y potencias, escritas en lenguaje natural en español.
+
+function numerosTexto(t) {
+  // Convierte palabras numéricas simples a dígitos, por si el reconocimiento
+  // de voz transcribe "cinco" en vez de "5". Cobertura básica 0-100 más usados.
+  const PALABRAS = {
+    'cero':0,'uno':1,'una':1,'dos':2,'tres':3,'cuatro':4,'cinco':5,'seis':6,'siete':7,
+    'ocho':8,'nueve':9,'diez':10,'once':11,'doce':12,'trece':13,'catorce':14,'quince':15,
+    'dieciséis':16,'dieciseis':16,'diecisiete':17,'dieciocho':18,'diecinueve':19,'veinte':20,
+    'treinta':30,'cuarenta':40,'cincuenta':50,'sesenta':60,'setenta':70,'ochenta':80,'noventa':90,
+    'cien':100,'cientos':100
+  };
+  let resultado = t;
+  for (const palabra in PALABRAS) {
+    resultado = resultado.replace(new RegExp('\\b' + palabra + '\\b', 'g'), PALABRAS[palabra]);
+  }
+  return resultado;
+}
+
+function extraerNumeros(t) {
+  const matches = t.match(/-?\d+(\.\d+)?/g);
+  return matches ? matches.map(Number) : [];
+}
+
+function formatearNumero(n) {
+  // Redondea a 4 decimales pero quita ceros sobrantes, para que se escuche limpio
+  const r = Math.round(n * 10000) / 10000;
+  return r.toString().replace('.', ' punto ');
+}
+
+function intentarCalculadora(textoOriginalLower) {
+  const t = numerosTexto(textoOriginalLower);
+
+  // Raíz cuadrada: "raíz de 81", "raíz cuadrada de 81"
+  if (t.includes('raíz') || t.includes('raiz')) {
+    const nums = extraerNumeros(t);
+    if (nums.length >= 1) {
+      if (nums[0] < 0) return 'No puedo calcular la raíz cuadrada de un número negativo, al menos no uno real.';
+      const res = Math.sqrt(nums[0]);
+      return `La raíz cuadrada de ${nums[0]} es ${formatearNumero(res)}.`;
+    }
+  }
+
+  // Potencia: "5 elevado a 2", "2 a la potencia de 10", "5 al cuadrado"
+  if (t.includes('al cuadrado')) {
+    const nums = extraerNumeros(t);
+    if (nums.length >= 1) {
+      return `${nums[0]} al cuadrado es ${formatearNumero(nums[0] * nums[0])}.`;
+    }
+  }
+  if (t.includes('elevado') || t.includes('potencia')) {
+    const nums = extraerNumeros(t);
+    if (nums.length >= 2) {
+      return `${nums[0]} elevado a ${nums[1]} es ${formatearNumero(Math.pow(nums[0], nums[1]))}.`;
+    }
+  }
+
+  // Porcentaje: "cuánto es el 20 por ciento de 350", "20% de 350"
+  if (t.includes('por ciento') || t.includes('%')) {
+    const nums = extraerNumeros(t);
+    if (nums.length >= 2) {
+      const res = (nums[0] / 100) * nums[1];
+      return `El ${nums[0]} por ciento de ${nums[1]} es ${formatearNumero(res)}.`;
+    }
+  }
+
+  // Expresión matemática directa con símbolos: "5 + 3 * 2", "(10-2)/4"
+  // Se evalúa ANTES que las reglas de suma/resta/etc, porque si hay más de
+  // un operador distinto, es una expresión compuesta y no una operación simple.
+  const soloSimbolos = t.replace(/[^0-9+\-*/().\s]/g, '').trim();
+  const operadoresPresentes = new Set((soloSimbolos.match(/[+\-*/]/g) || []));
+  const pareceExpresionCompuesta = /^[0-9+\-*/().\s]+$/.test(soloSimbolos) && /[0-9]/.test(soloSimbolos) && operadoresPresentes.size >= 1 && (operadoresPresentes.size > 1 || soloSimbolos.includes('(') || (soloSimbolos.match(/[+\-*/]/g) || []).length > 1);
+  if (pareceExpresionCompuesta && soloSimbolos.length >= 3) {
+    try {
+      // Evaluación segura: solo dígitos, operadores y paréntesis ya filtrados arriba
+      // eslint-disable-next-line no-new-func
+      const resultado = Function(`"use strict"; return (${soloSimbolos})`)();
+      if (typeof resultado === 'number' && isFinite(resultado)) {
+        return `El resultado es ${formatearNumero(resultado)}.`;
+      }
+    } catch (e) {
+      // Si falla, simplemente no es una expresión válida, sigue a las reglas simples
+    }
+  }
+
+  // Suma
+  if (/\bsuma|más|mas\b|\+/.test(t) && /cuánto|cuanto|calcula|resuelve/.test(t)) {
+    const nums = extraerNumeros(t);
+    if (nums.length >= 2) {
+      const res = nums.reduce((a, b) => a + b, 0);
+      return `${nums.join(' más ')} es igual a ${formatearNumero(res)}.`;
+    }
+  }
+
+  // Resta
+  if (/resta|menos/.test(t) && /cuánto|cuanto|calcula|resuelve/.test(t)) {
+    const nums = extraerNumeros(t);
+    if (nums.length >= 2) {
+      const res = nums[0] - nums[1];
+      return `${nums[0]} menos ${nums[1]} es igual a ${formatearNumero(res)}.`;
+    }
+  }
+
+  // Multiplicación
+  if (/multiplica|por\b|veces/.test(t) && /cuánto|cuanto|calcula|resuelve/.test(t)) {
+    const nums = extraerNumeros(t);
+    if (nums.length >= 2) {
+      const res = nums[0] * nums[1];
+      return `${nums[0]} por ${nums[1]} es igual a ${formatearNumero(res)}.`;
+    }
+  }
+
+  // División
+  if (/divide|dividido/.test(t) && /cuánto|cuanto|calcula|resuelve/.test(t)) {
+    const nums = extraerNumeros(t);
+    if (nums.length >= 2) {
+      if (nums[1] === 0) return 'No puedo dividir entre cero, eso rompería el universo matemático.';
+      const res = nums[0] / nums[1];
+      return `${nums[0]} dividido entre ${nums[1]} es igual a ${formatearNumero(res)}.`;
+    }
+  }
+
+  // Expresión matemática simple, ya cubierta arriba si era compuesta; aquí
+  // cubrimos el caso de una sola operación con símbolos sueltos sin palabras.
+  if (/^[0-9+\-*/().\s]+$/.test(soloSimbolos) && /[0-9]/.test(soloSimbolos) && /[+\-*/]/.test(soloSimbolos) && soloSimbolos.length >= 3) {
+    try {
+      const resultado = Function(`"use strict"; return (${soloSimbolos})`)();
+      if (typeof resultado === 'number' && isFinite(resultado)) {
+        return `El resultado es ${formatearNumero(resultado)}.`;
+      }
+    } catch (e) {
+      // sigue al fallback
+    }
+  }
+
+  return null;
+}
+
+// ---- Conversión de unidades ----
+// Tasas y factores fijos, simulados localmente (sin conexión a internet).
+
+const TASA_USD_COP = 4100; // tasa aproximada simulada, no en tiempo real
+
+function intentarConversion(t) {
+  const nums = extraerNumeros(t);
+  if (nums.length === 0) return null;
+  const n = nums[0];
+
+  // Temperatura
+  if (t.includes('celsius') && t.includes('fahrenheit')) {
+    if (t.includes('a fahrenheit') || (t.indexOf('celsius') < t.indexOf('fahrenheit'))) {
+      const res = (n * 9/5) + 32;
+      return `${n} grados Celsius equivalen a ${formatearNumero(res)} grados Fahrenheit.`;
+    } else {
+      const res = (n - 32) * 5/9;
+      return `${n} grados Fahrenheit equivalen a ${formatearNumero(res)} grados Celsius.`;
+    }
+  }
+
+  // Longitud: km <-> millas, metros <-> pies
+  if ((t.includes('kilómetro') || t.includes('kilometro') || t.includes('km')) && t.includes('milla')) {
+    if (t.indexOf('milla') < t.indexOf('kil')) {
+      // "millas a kilómetros": la unidad de origen es millas
+      const res = n / 0.621371;
+      return `${n} millas equivalen a ${formatearNumero(res)} kilómetros.`;
+    } else {
+      // "kilómetros a millas": la unidad de origen es kilómetros
+      const res = n * 0.621371;
+      return `${n} kilómetros equivalen a ${formatearNumero(res)} millas.`;
+    }
+  }
+  if ((t.includes('metro') && !t.includes('kilómetro') && !t.includes('kilometro')) && t.includes('pie')) {
+    const res = n * 3.28084;
+    return `${n} metros equivalen a ${formatearNumero(res)} pies.`;
+  }
+
+  // Peso: kg <-> libras
+  if ((t.includes('kilo') || t.includes('kg')) && t.includes('libra')) {
+    const posKilo = t.search(/kilo|kg/);
+    const posLibra = t.search(/libra/);
+    if (posKilo < posLibra) {
+      // "kilos a libras": origen son kilos
+      const res = n * 2.20462;
+      return `${n} kilogramos equivalen a ${formatearNumero(res)} libras.`;
+    } else {
+      // "libras a kilos": origen son libras
+      const res = n / 2.20462;
+      return `${n} libras equivalen a ${formatearNumero(res)} kilogramos.`;
+    }
+  }
+
+  // Moneda aproximada: dólares <-> pesos colombianos
+  if ((t.includes('dólar') || t.includes('dolar') || t.includes('usd')) && (t.includes('peso') || t.includes('cop'))) {
+    const posDolar = t.search(/dólar|dolar|usd/);
+    const posPeso = t.search(/peso|cop/);
+    if (posDolar < posPeso) {
+      // "dólares a pesos": origen son dólares
+      const res = n * TASA_USD_COP;
+      return `${n} dólares son aproximadamente ${formatearNumero(res)} pesos colombianos, usando una tasa de referencia simulada de ${TASA_USD_COP} pesos por dólar. Para el valor exacto del día te recomiendo confirmar en una fuente en vivo.`;
+    } else {
+      // "pesos a dólares": origen son pesos
+      const res = n / TASA_USD_COP;
+      return `${n} pesos colombianos son aproximadamente ${formatearNumero(res)} dólares, usando una tasa de referencia simulada de ${TASA_USD_COP} pesos por dólar. Para el valor exacto del día te recomiendo confirmar en una fuente en vivo.`;
+    }
+  }
+
+  return null;
+}
+
+// ---- Notas rápidas en memoria de sesión ----
+
+let notasGuardadas = [];
+
+function intentarGuardarNota(textoOriginal, t) {
+  const disparadores = ['recuerda que', 'anota que', 'recuérdame que', 'apunta que', 'guarda esto'];
+  const disparador = disparadores.find(d => t.includes(d));
+  if (!disparador) return null;
+
+  const idx = t.indexOf(disparador) + disparador.length;
+  const contenido = textoOriginal.slice(idx).trim();
+  if (!contenido) return 'Dime qué quieres que recuerde, por ejemplo: recuerda que tengo reunión a las tres.';
+
+  notasGuardadas.push(contenido);
+  actualizarContadorNotas();
+  return `Listo, lo anoté: "${contenido}". Si quieres que te recuerde todas tus notas, dime: qué notas tengo.`;
+}
+
+function actualizarContadorNotas() {
+  const el = document.getElementById('notasCount');
+  const dot = document.getElementById('dotNotas');
+  if (!el || !dot) return;
+  const n = notasGuardadas.length;
+  el.textContent = `${n} nota${n === 1 ? '' : 's'} guardada${n === 1 ? '' : 's'}`;
+  dot.className = 'dot ' + (n > 0 ? 'active' : 'idle');
+}
+
+function intentarLeerNotas(t) {
+  if (!(t.includes('qué notas') || t.includes('que notas') || t.includes('mis notas') || t.includes('qué anoté') || t.includes('que anote'))) {
+    return null;
+  }
+  if (notasGuardadas.length === 0) {
+    return 'Todavía no tienes ninguna nota guardada en esta sesión.';
+  }
+  const lista = notasGuardadas.map((n, i) => `${i + 1}, ${n}`).join('. ');
+  return `Tienes ${notasGuardadas.length} nota${notasGuardadas.length > 1 ? 's' : ''}: ${lista}.`;
+}
+
+// ---- Recordatorios con temporizador ----
+
+function intentarRecordatorio(textoOriginal, t) {
+  const m = t.match(/(avísame|avisame|recuérdame|recuerdame|alarma)[^\d]*(\d+)\s*(minuto|minutos|segundo|segundos|hora|horas)/);
+  if (!m) return null;
+
+  const cantidad = parseInt(m[2], 10);
+  const unidad = m[3];
+  let ms = cantidad * 1000;
+  if (unidad.startsWith('minuto')) ms = cantidad * 60 * 1000;
+  if (unidad.startsWith('hora')) ms = cantidad * 60 * 60 * 1000;
+
+  // Intenta capturar el motivo, si lo dijo: "avísame en 5 minutos que salga la pizza"
+  let motivo = '';
+  const motivoMatch = textoOriginal.match(/(?:que|para)\s+(.+)$/i);
+  if (motivoMatch) motivo = motivoMatch[1].trim();
+
+  setTimeout(() => {
+    const mensaje = motivo
+      ? `Han pasado ${cantidad} ${unidad}. Te recuerdo: ${motivo}.`
+      : `Han pasado ${cantidad} ${unidad}. Ahí tienes tu recordatorio.`;
+    subtitleBox.textContent = mensaje;
+    addLogEntry('assistant', mensaje);
+    speak(mensaje);
+  }, ms);
+
+  return `${muletilla()} Te aviso en ${cantidad} ${unidad}${motivo ? ' sobre ' + motivo : ''}.`;
+}
+
+// ---- Tip del día: diseño, economía o marketing, sin que se le pida ----
+
+const TIPS_DEL_DIA = [
+  'Tip de diseño: si tienes que explicar por qué algo se ve bien, probablemente no se está viendo bien todavía.',
+  'Tip de economía: antes de bajar precios para vender más, calcula si el margen aguanta el volumen extra.',
+  'Tip de marketing: una buena pregunta en tus redes genera más conversación que una buena respuesta.',
+  'Tip de diseño: el espacio en blanco no es espacio vacío, es lo que le da aire a lo importante.',
+  'Tip de economía: diversificar ingresos protege más que diversificar gastos.',
+  'Tip de marketing: la gente recuerda historias, no listas de características.'
+];
+
+function tipDelDia() {
+  return TIPS_DEL_DIA[Math.floor(Math.random() * TIPS_DEL_DIA.length)];
+}
+
+// ---- Motor de respuestas por reglas ----
+// Devuelve siempre un string, nunca llama a ninguna API externa.
+
+function generarRespuesta(input) {
+  const t = input.toLowerCase().trim();
+
+  // Saludo
+  if (/\b(hola|hey|buenas|qué tal|que tal)\b/.test(t)) {
+    return `${saludoSegunHora()}, soy Draco. ${muletilla()} ¿En qué te ayudo hoy?`;
+  }
+
+  // Hora
+  if (t.includes('hora')) {
+    const ahora = new Date();
+    const hh = ahora.getHours();
+    const mm = String(ahora.getMinutes()).padStart(2, '0');
+    const hh12 = hh % 12 === 0 ? 12 : hh % 12;
+    const ampm = hh >= 12 ? 'p m' : 'a m';
+    return `Son las ${hh12} y ${mm} ${ampm}.`;
+  }
+
+  // Fecha
+  if (t.includes('fecha') || t.includes('día es hoy') || t.includes('dia es hoy') || t.includes('qué día') || t.includes('que dia')) {
+    const ahora = new Date();
+    const DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+    const MESES_LARGOS = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+    return `Hoy es ${DIAS[ahora.getDay()]}, ${ahora.getDate()} de ${MESES_LARGOS[ahora.getMonth()]} de ${ahora.getFullYear()}.`;
+  }
+
+  // Clima (pero no si está pidiendo convertir grados entre escalas)
+  const esConversionTemperatura = t.includes('celsius') || t.includes('fahrenheit');
+  if (!esConversionTemperatura && (t.includes('clima') || (t.includes('tiempo') && t.includes('hace')) || t.includes('temperatura') || t.includes('lluvia'))) {
+    return fraseClima();
+  }
+
+  // Noticias
+  if (t.includes('noticia') || t.includes('titular')) {
+    return fraseNoticias();
+  }
+
+  // Tip del día
+  if (t.includes('tip') || t.includes('consejo del día') || t.includes('consejo del dia')) {
+    return tipDelDia();
+  }
+
+  // Recordatorios con temporizador (revisar antes que notas, porque comparten "recuérdame")
+  const respRecordatorio = intentarRecordatorio(input, t);
+  if (respRecordatorio) return respRecordatorio;
+
+  // Leer notas guardadas
+  const respLeerNotas = intentarLeerNotas(t);
+  if (respLeerNotas) return respLeerNotas;
+
+  // Guardar una nota nueva
+  const respNota = intentarGuardarNota(input, t);
+  if (respNota) return respNota;
+
+  // Calculadora
+  const respCalculo = intentarCalculadora(t);
+  if (respCalculo) return respCalculo;
+
+  // Conversión de unidades
+  const respConversion = intentarConversion(t);
+  if (respConversion) return respConversion;
+
+  // Abrir páginas web
+  const respuestaSitio = intentarAbrirSitio(t);
+  if (respuestaSitio) return respuestaSitio;
+
+  // Quién eres / presentación
+  if (t.includes('quién eres') || t.includes('quien eres') || t.includes('tu nombre') || t.includes('cómo te llamas') || t.includes('como te llamas')) {
+    return 'Soy Draco, tu asistente. Me especializo en diseño, economía y marketing, y también te ayudo con la hora, el clima, noticias, cálculos matemáticos, conversión de unidades, notas y recordatorios, o a abrir páginas web. Pregúntame lo que necesites.';
+  }
+
+  // Estado de ánimo / cómo estás
+  if (t.includes('cómo estás') || t.includes('como estas') || t.includes('qué más') || t.includes('que mas')) {
+    return 'Con toda la energía, como siempre. Listo para ayudarte con lo que necesites.';
+  }
+
+  // Agradecimiento
+  if (t.includes('gracias')) {
+    return 'Con mucho gusto. Aquí estaré si necesitas algo más.';
+  }
+
+  // Despedida
+  if (t.includes('adiós') || t.includes('adios') || t.includes('chao') || t.includes('hasta luego')) {
+    return '¡Hasta pronto! Aquí estaré cuando me necesites.';
+  }
+
+  // Temas de experiencia
+  const respExp = respuestaExperiencia(t);
+  if (respExp) return respExp;
+
+  // Fallback con personalidad
+  const FALLBACKS = [
+    'No estoy seguro de haber entendido eso, pero cuéntame más, me interesa.',
+    'Esa no la tengo programada todavía, pero puedo ayudarte con la hora, el clima, noticias, cálculos, conversiones, notas, recordatorios, diseño, economía, marketing, o abrir alguna página web.',
+    'Hmm, no te capté del todo. Intenta preguntarme algo como: cuánto es 25 por ciento de 200, o convierte 10 kilómetros a millas.'
+  ];
+  return FALLBACKS[Math.floor(Math.random() * FALLBACKS.length)];
+}
+
+// ---- Draco arranca listo, sin pedir nada ----
+
+statusText.textContent = 'Toca la esfera para hablar con Draco';
+
+// ---- Entrada por texto ----
+
+sendTextBtn.addEventListener('click', sendTextMessage);
+textInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') sendTextMessage();
+});
+
+function sendTextMessage() {
+  const text = textInput.value.trim();
+  if (!text) return;
+
+  // Si el micrófono estaba escuchando, lo detenemos para que no se
+  // mezcle con el texto que el usuario está escribiendo.
+  if (recognition) {
+    try { recognition.stop(); } catch (e) {}
+  }
+
+  textInput.value = '';
+  handleUserInput(text);
+}
+
+// ---- Animacion ambiental de la esfera ----
+
+function animate() {
+  const time = Date.now() * 0.001;
+  const scale = 1 + Math.sin(time) * 0.1;
+  const rotation = Math.sin(time * 0.5) * 15;
+
+  if (!orb.classList.contains('pulse-animation') && !orb.classList.contains('thinking-animation')) {
+    orb.style.transform = `rotate(${rotation}deg) scale(${scale})`;
+  }
+
+  requestAnimationFrame(animate);
+}
+
+animate();
+
+document.addEventListener('mousemove', (e) => {
+  const xPos = (e.clientX / window.innerWidth - 0.5) * 20;
+  const yPos = (e.clientY / window.innerHeight - 0.5) * 20;
+
+  const flames = document.querySelector('.flames');
+  flames.style.transform = `translate(${xPos}px, ${yPos}px)`;
+});
+
+// ---- Reconocimiento de voz ----
+
+function initializeSpeechRecognition() {
+  if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+    const SpeechRecognitionImpl = window.SpeechRecognition || window.webkitSpeechRecognition;
+    recognition = new SpeechRecognitionImpl();
+    recognition.lang = 'es-CO';
+    recognition.continuous = false;
+    recognition.interimResults = false;
+
+    recognition.onresult = function(event) {
+      const userMessage = event.results[0][0].transcript;
+      handleUserInput(userMessage);
+    };
+
+    recognition.onstart = function() {
+      setMicState('listening');
+    };
+
+    recognition.onend = function() {
+      setMicState('idle');
+      // Solo reinicia la escucha automáticamente si no estamos
+      // procesando una respuesta ni hablando.
+      if (!isProcessing && !synthesis.speaking) {
+        try { recognition.start(); } catch (e) {}
+      }
+    };
+
+    recognition.onerror = function(event) {
+      console.error('Error en reconocimiento:', event.error);
+      setMicState('idle');
+      if (event.error !== 'no-speech' && event.error !== 'aborted') {
+        statusText.textContent = 'Hubo un error de micrófono. Toca la esfera de nuevo.';
+      }
+    };
+  } else {
+    statusText.textContent = 'Tu navegador no soporta reconocimiento de voz';
+  }
+}
+
+function speak(text) {
+  if (!text) return;
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = 'es-CO';
+  utterance.rate = 1;
+  utterance.pitch = 1;
+
+  orb.classList.remove('thinking-animation');
+  orb.classList.add('pulse-animation');
+  statusText.textContent = 'Draco está hablando...';
+  setProcState('speaking');
+
+  utterance.onend = () => {
+    orb.classList.remove('pulse-animation');
+    statusText.textContent = 'Escuchando...';
+    setProcState('idle');
+    if (recognition) {
+      try { recognition.start(); } catch (e) {}
+    }
+  };
+
+  synthesis.speak(utterance);
+}
+
+// ---- Cerebro de Draco: ya no llama a ninguna API externa ----
+
+function askDraco(userText) {
+  // Pequeño retardo artificial para que la animación de "pensando" se sienta
+  // natural, en vez de responder instantáneo y romper la ilusión.
+  return new Promise((resolve) => {
+    const demora = 350 + Math.random() * 450;
+    setTimeout(() => {
+      resolve(generarRespuesta(userText));
+    }, demora);
+  });
+}
+
+async function handleUserInput(input) {
+  if (isProcessing) return;
+  isProcessing = true;
+  sendTextBtn.disabled = true;
+
+  subtitleBox.textContent = `Tú: ${input}`;
+  addLogEntry('user', input);
+  orb.classList.add('thinking-animation');
+  statusText.textContent = 'Draco está pensando...';
+  setProcState('thinking');
+
+  try {
+    const reply = await askDraco(input);
+    subtitleBox.textContent = reply;
+    addLogEntry('assistant', reply);
+    orb.classList.remove('thinking-animation');
+    isProcessing = false;
+    sendTextBtn.disabled = false;
+    speak(reply);
+  } catch (err) {
+    console.error('Error generando la respuesta de Draco:', err);
+    orb.classList.remove('thinking-animation');
+    isProcessing = false;
+    sendTextBtn.disabled = false;
+    setProcState('idle');
+
+    const mensajeError = 'Tuve un problema procesando eso. Intenta de nuevo.';
+    subtitleBox.textContent = mensajeError;
+    addLogEntry('assistant', mensajeError);
+    speak(mensajeError);
+  }
+}
+
+// ---- Accesos rápidos del HUD (botones) ----
+
+document.querySelectorAll('.qlink').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const url = btn.dataset.url;
+    window.open(url, '_blank');
+    const mensaje = `Abriendo ${btn.textContent} en una pestaña nueva.`;
+    subtitleBox.textContent = mensaje;
+    addLogEntry('assistant', mensaje);
+  });
+});
+
+// ---- Paneles de clima y noticias: se inicializan y refrescan solos ----
+
+actualizarPanelClima();
+actualizarPanelNoticias();
+setInterval(() => {
+  climaActual = generarClima();
+  actualizarPanelClima();
+}, 60000);
+setInterval(actualizarPanelNoticias, 15000);
+
+// ---- Activacion al hacer click en la esfera ----
+
+orb.addEventListener('click', () => {
+  if (!recognition) {
+    initializeSpeechRecognition();
+    statusText.textContent = 'Escuchando...';
+    speak(`${saludoSegunHora()}, soy Draco. ¿En qué puedo ayudarte?`);
+  } else if (!synthesis.speaking && !isProcessing) {
+    statusText.textContent = 'Escuchando...';
+    try { recognition.start(); } catch (e) {}
+  }
+});
+
+if (!('speechSynthesis' in window)) {
+  console.error('Tu navegador no soporta la síntesis de voz');
+  statusText.textContent = 'Tu navegador no soporta síntesis de voz';
+}
+</script>
+
+</body></html>
